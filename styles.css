@@ -145,7 +145,11 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
    stack's own margin and padding are what space and re-centre the three lines. */
 .score-stack {
   position: relative;
-  width: 100%;
+  /* As wide as its number, never narrower than the label: fitScore sizes totals to the
+     column, which can be wider than --label-w, and a wide total must spill out evenly
+     on both sides (label-inner centres it) rather than push the whole label right. */
+  width: max-content;
+  min-width: 100%;
   display: grid;
   place-items: center;
   text-align: center;
