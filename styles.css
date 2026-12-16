@@ -336,9 +336,25 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
   width: calc(var(--dot-pct) * 1cqw);
   height: calc(var(--dot-pct) * 1cqw);
   border-radius: 50%;
+  display: grid;
+  place-items: center;
   background: var(--c);
   transition: transform .3s var(--ease), box-shadow .3s var(--ease), opacity .3s var(--ease);
 }
+
+/* Optional initials, sized off the dot so they shrink and grow with it. */
+.dot-initials {
+  font-size: calc(var(--dot-pct) * .46cqw);
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -.03em;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: transform .3s var(--ease);
+}
+.dot-initials.is-two { font-size: calc(var(--dot-pct) * .36cqw); }
 
 .dot:active .dot-fill { transform: scale(.9); }
 /* With the round counter on, whoever has already scored this round steps back. */

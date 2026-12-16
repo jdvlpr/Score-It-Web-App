@@ -32,7 +32,7 @@
     players: [newPlayer("Player 1", 0), newPlayer("Player 2", 1), newPlayer("Player 3", 2), newPlayer("Player 4", 3)],
     log: [],
     cursor: 0,
-    settings: { steps: 12, step: 1, haptics: true, sound: true, awake: true, lowWins: false, counter: false, starter: false, roundRot: 0, total: 0, target: 0 },
+    settings: { steps: 12, step: 1, haptics: true, sound: true, awake: true, lowWins: false, counter: false, starter: false, initials: false, roundRot: 0, total: 0, target: 0 },
   });
 
   let uid = Date.now();   // not modulo anything: a wrapping counter re-issues ids across sessions
@@ -62,7 +62,7 @@
           if (raw.players.every((p) => seen.has(p.id))) { r++; seen = new Set(); }
         }
       }
-      const st = Object.assign({ steps: 12, step: 1, haptics: true, sound: false, awake: true, lowWins: false, counter: false, starter: false, roundRot: 0, total: 0, target: 0 }, raw.settings || {});
+      const st = Object.assign({ steps: 12, step: 1, haptics: true, sound: false, awake: true, lowWins: false, counter: false, starter: false, initials: false, roundRot: 0, total: 0, target: 0 }, raw.settings || {});
       // Numbers, not strings: syncStep compares with === and steps is a divisor.
       st.step = STEPS.includes(+st.step) ? +st.step : 1;
       st.steps = +st.steps >= 6 && +st.steps <= 24 ? Math.round(+st.steps / 2) * 2 : 12;
@@ -72,6 +72,7 @@
       st.lowWins = !!st.lowWins;
       st.counter = !!st.counter;
       st.starter = !!st.starter;
+      st.initials = !!st.initials;
       st.roundRot = [0, 90, 180, 270].includes(+st.roundRot) ? +st.roundRot : 0;
       st.total = Math.max(0, Math.min(MAX_ROUNDS, Math.round(+st.total) || 0));   // 0 = no limit
       st.target = Math.max(0, Math.min(MAX_TARGET, Math.round(+st.target) || 0));  // 0 = no target
@@ -101,6 +102,41 @@
   const escapeHtml = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const byId = (id) => state.players.find((p) => p.id === id);
   const displayName = (p, i) => p.name.trim() || "Player " + (i + 1);
+  // One or two letters to tell the dots apart without leaning on color. One word gives
+  // its first letter, two or more give the first and last initials, and an unnamed or
+  // "Player 3" seat gives its number. Where two players would still match, each falls
+  // back to the start of their name ("To", "Ta"), then to a letter and their seat.
+  function initials(players) {
+    const first = (w) => Array.from(w)[0] || "";
+    const tags = players.map((p, i) => {
+      const name = p.name.trim(), num = /^player\s*(\d+)$/i.exec(name);
+      if (!name) return String(i + 1);
+      if (num) return num[1];
+      const words = name.split(/\s+/);
+      return (words.length > 1 ? first(words[0]) + first(words[words.length - 1]) : first(name)).toUpperCase();
+    });
+    const clashes = () => tags.map((t) => tags.filter((u) => u === t).length > 1);
+    let dup = clashes();
+    players.forEach((p, i) => {
+      if (!dup[i] || /^\d+$/.test(tags[i])) return;
+      const ch = Array.from(p.name.trim().replace(/\s+/g, ""));
+      tags[i] = ch[0].toUpperCase() + (ch[1] || "").toLowerCase();
+    });
+    dup = clashes();
+    players.forEach((p, i) => { if (dup[i]) tags[i] = Array.from(tags[i])[0] + (i + 1); });
+    return tags;
+  }
+
+  // Dark letters on light colors, white on dark ones. The cut sits where both still
+  // clear 3:1, so whichever is picked reads at the weight and size the letters use.
+  function inkFor(hex) {
+    let h = hex.replace("#", "");
+    if (h.length < 6) h = [...h.slice(0, 3)].map((c) => c + c).join("");
+    const lin = (v) => (v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+    const [r, g, b] = [0, 2, 4].map((k) => lin(parseInt(h.slice(k, k + 2), 16)));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.3 ? "#111" : "#fff";
+  }
+
   const labelAria = (p, i, crowned) =>
     `${displayName(p, i)}: ${p.score}.${crowned ? " Leading." : ""} Tap to rotate, long-press to type a score.`;
 
@@ -348,6 +384,7 @@
     topEl.textContent = "";
     botEl.textContent = "";
 
+    const tags = state.settings.initials ? initials(state.players) : null;
     for (const s of seats) {
       const rad = (s.a * Math.PI) / 180;
       const b = document.createElement("button");
@@ -356,6 +393,14 @@
       b.style.cssText = `--c:${s.p.color};left:${(50 + R * Math.cos(rad)).toFixed(3)}%;top:${(50 + R * Math.sin(rad)).toFixed(3)}%`;
       b.setAttribute("aria-label", `Score for ${displayName(s.p, s.i)}`);
       b.innerHTML = '<span class="dot-fill"></span>';
+      if (tags) {
+        const t = document.createElement("span");
+        t.className = "dot-initials" + (Array.from(tags[s.i]).length > 1 ? " is-two" : "");
+        t.setAttribute("aria-hidden", "true");   // the button's label already names the player
+        t.textContent = tags[s.i];
+        t.style.cssText = `color:${inkFor(s.p.color)};transform:rotate(${s.p.rot}deg)`;
+        b.firstChild.appendChild(t);
+      }
       dotsEl.appendChild(b);
       dotEls.set(s.p.id, b);
     }
@@ -863,6 +908,8 @@
     if (!p) return;
     p.rot = (p.rot + 90) % 360;
     labelEls.get(p.id).inner.style.transform = `rotate(${p.rot}deg)`;
+    const tag = dotEls.get(p.id)?.querySelector(".dot-initials");   // the letters face the same way
+    if (tag) tag.style.transform = `rotate(${p.rot}deg)`;
     buzz(7);
     save();
   };
@@ -1190,6 +1237,10 @@
   const optLow = $("#opt-lowwins");
   optLow.checked = state.settings.lowWins;
   optLow.onchange = () => { state.settings.lowWins = optLow.checked; updateCrowns(); save(); };
+
+  const optInitials = $("#opt-initials");
+  optInitials.checked = state.settings.initials;
+  optInitials.onchange = () => { state.settings.initials = optInitials.checked; save(); render(); };
 
   // Digits only; empty is Off.
   const optTarget = $("#opt-target");
